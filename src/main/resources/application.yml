@@ -96,7 +96,12 @@ public-data:
   # operation별로 덮어쓰려면 키를 호출 URL 마지막 경로 조각의 영숫자 소문자로 쓴다(ExternalApiCall#operation):
   #   getultrasrtncst, getultrasrtfcst, getvilagefcst, getwthrwrnlist, getwthrwrnmsg, getuvidxv, getairdiffusionidxv,
   #   kmasfctm2php, wrnregaws2php, getctprvnrltmmesurednsty, getminudustfrcstdspth(에어코리아), dsspif00247
-  # esb 는 EsbExternalApiPort 구현체가 있어야 하며, 없으면 기동 시 실패한다(ESB 어댑터 추가 전에는 쓰지 않는다).
+  # esb 는 public-data.esb.base-url 이 있어야 하며(HttpEsbExternalApiAdapter), 없으면 기동 시 실패한다.
+  # IF_ID 가 없는 operation 을 esb 로 두면 그 호출만 실패하므로 default 는 direct 로 두고 하나씩 바꾼다.
+  # esb:
+  #   base-url: http://<내부 ESB>:8233     # 비어 있는 값도 '설정됨'이 되므로 쓸 때만 주석을 푼다
+  #   if-id:
+  #     getvilagefcst: IF_PDP_001
   # source:
   #   mode:
   #     default: direct

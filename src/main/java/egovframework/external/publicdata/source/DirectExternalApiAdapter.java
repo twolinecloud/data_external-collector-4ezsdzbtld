@@ -50,7 +50,12 @@ public class DirectExternalApiAdapter implements ExternalApiPort {
 
     /** @throws IllegalArgumentException URI 형식이 잘못된 경우(호출하는 쪽이 요청 오류로 분류) */
     static URI uriOf(ExternalApiCall call) {
-        StringBuilder url = new StringBuilder(call.endpoint()).append('?')
+        return uriOf(call.endpoint(), call);
+    }
+
+    /** 쿼리 조립은 그대로 두고 앞 주소만 {@code baseUrl}로 바꾼다 - ESB 경유가 같은 쿼리를 보내기 위한 것. */
+    static URI uriOf(String baseUrl, ExternalApiCall call) {
+        StringBuilder url = new StringBuilder(baseUrl).append('?')
             .append(call.keyParam()).append('=').append(call.key());
         call.params().forEach((name, value) -> {
             url.append('&').append(name).append('=');
