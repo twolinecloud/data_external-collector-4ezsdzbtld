@@ -119,10 +119,10 @@ public class PublicDataCollectorScheduler {
     }
 
     /**
-     * 긴급재난문자 목록: 발표주기가 정해져있지 않아(이벤트성) 기상특보와 동일하게 10분 간격
-     * 폴링. 전국 조회 1회라 지역 순회 불필요.
+     * 긴급재난문자 목록: 발표주기가 정해져있지 않아(이벤트성) 20분 간격 폴링(서비스 키의 일 호출 제한).
+     * 당일 자료만 조회하므로 마지막 회차는 23:59. 전국 조회 1회라 지역 순회 불필요.
      */
-    @Scheduled(cron = "${public-data.collector.safetydata-disaster-msg-list.cron:0 */10 * * * *}")
+    @Scheduled(cron = "${public-data.collector.safetydata-disaster-msg-list.cron:0 19/20 * * * *}")
     public void collectDisasterMsgList() {
         runAll("safetydata-disaster-msg-list");
     }

@@ -121,8 +121,10 @@ public-data:
       cron: "0 */10 * * * *"
     moleg-criminal-law:
       cron: "0 0 5 * * *"
+    # 20분 간격(하루 72회) - 10분(144회)이면 서비스 키의 일 호출 제한을 넘긴다(2026-11-30).
+    # 당일 자료만 조회하므로 마지막 회차가 23:59가 되도록 19·39·59분에 돈다.
     safetydata-disaster-msg-list:
-      cron: "0 */10 * * * *"
+      cron: "0 19/20 * * * *"
     kma-living-uv-idx:
       cron: "0 10 0,3,6,9,12,15,18,21 * * *"
     kma-living-air-diffusion-idx:

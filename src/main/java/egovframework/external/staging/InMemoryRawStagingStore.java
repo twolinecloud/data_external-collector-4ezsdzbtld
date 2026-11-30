@@ -72,7 +72,7 @@ public class InMemoryRawStagingStore implements RawStagingStore {
      *   <li><b>기상청 예보/실황</b> - 발표시각마다 새 수집이지만 이전 시각분은 이미 LOADED라
      *       회수된다. 시각별 이력은 최종 테이블이 {@code (facility_id, base_dtm, ...)}로
      *       들고 있으므로 staging에 남길 이유가 없다.</li>
-     *   <li><b>재난문자</b> - 10분마다 매번 다른 배치를 받지만, 적재가 끝난 이전 배치는
+     *   <li><b>재난문자</b> - 주기마다 매번 다른 배치를 받지만, 적재가 끝난 이전 배치는
      *       회수된다. 문자 자체는 최종 테이블에 {@code (sn, facility_id)}로 계속 쌓인다.</li>
      * </ul>
      *
