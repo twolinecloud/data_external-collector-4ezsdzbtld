@@ -53,6 +53,8 @@ class RoutingExternalApiPortTest {
 
         assertEquals("esb", port.getText(call("https://x/getUltraSrtNcst")));
         assertEquals("direct", port.getText(call("https://x/getVilageFcst")));
+        assertEquals(true, port.viaEsb(call("https://x/getUltraSrtNcst")));
+        assertEquals(false, port.viaEsb(call("https://x/getVilageFcst")));
     }
 
     @Test

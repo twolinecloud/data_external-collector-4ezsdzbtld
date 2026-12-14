@@ -1,25 +1,27 @@
 package egovframework.external.publicdata.collector;
 
 import egovframework.external.exception.CollectException;
+import egovframework.external.publicdata.source.DirectExternalApiAdapter;
+import egovframework.external.publicdata.source.ExternalApiCall;
+import egovframework.external.publicdata.source.ExternalApiPort;
 import egovframework.external.utility.PipelineLogUtils;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.json.JSONObject;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestTemplate;
 
-import java.net.URI;
-import java.net.URLEncoder;
-import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 /**
- * {@link LawSourcePort}의 현재 활성 구현 - 국가법령정보센터(law.go.kr) Open API에 직접 연결.
+ * {@link LawSourcePort}의 현재 활성 구현 - 국가법령정보센터(law.go.kr) Open API 호출.
  *
- * <p>ESB 전환 전까지의 임시 어댑터다. {@code OC}(이용자ID)와 엔드포인트만
- * {@code application.yml}에서 주입받고, 실제 HTTP 호출 로직은 이 클래스 안에만 있어서
- * ESB로 전환할 때 이 클래스를 대체할 어댑터 하나만 추가하면 된다.</p>
+ * <p>{@code OC}(이용자ID)와 엔드포인트만 {@code application.yml}에서 주입받는다. 직접 연결과 ESB 경유는
+ * {@link ExternalApiPort}가 고른다(operation {@code lawservicedo}).</p>
  *
  * <p><b>{@code target=law}(MST 기준) → {@code target=eflaw}(법령명 기준) 전환(2026-08-28)</b>:
  * MST(법령일련번호)는 법령이 개정될 때마다 새로 발급되는 값이라, 수집 대상 목록에 MST를
@@ -55,18 +57,24 @@ public class DirectLawSourceAdapter implements LawSourcePort {
 
     private static final Logger logger = LogManager.getLogger(DirectLawSourceAdapter.class);
 
-    private final RestTemplate restTemplate;
+    private final ExternalApiPort api;
     private final String endpoint;
     private final String oc;
 
+    @Autowired
     public DirectLawSourceAdapter(
-        RestTemplate restTemplate,
+        ExternalApiPort api,
         @Value("${public-data.moleg.endpoint}") String endpoint,
         @Value("${public-data.moleg.oc:}") String oc
     ) {
-        this.restTemplate = restTemplate;
+        this.api = api;
         this.endpoint = endpoint;
         this.oc = oc;
+    }
+
+    /** 직접 연결 어댑터로 구성 - RestTemplate을 mock으로 쓰는 기존 테스트용. */
+    public DirectLawSourceAdapter(RestTemplate restTemplate, String endpoint, String oc) {
+        this(new DirectExternalApiAdapter(restTemplate), endpoint, oc);
     }
 
     @Override
@@ -99,11 +107,13 @@ public class DirectLawSourceAdapter implements LawSourcePort {
                 "법령/행정규칙명에 가운뎃점류 유사문자가 섞여 있어 정규화함(target=" + target + "): \"" + name + "\" -> \"" + normalizedName + "\"");
         }
 
-        String lm = URLEncoder.encode(normalizedName, StandardCharsets.UTF_8);
-        String url = endpoint + "?OC=" + oc + "&target=" + target + "&LM=" + lm + "&type=JSON";
+        Map<String, String> params = new LinkedHashMap<>();
+        params.put("target", target);
+        params.put("LM", normalizedName);
+        params.put("type", "JSON");
         try {
-            URI uri = URI.create(url);
-            return restTemplate.getForObject(uri, String.class);
+            return api.getText(new ExternalApiCall(ExternalApiCall.Channel.DEFAULT, sourceName, apiName,
+                endpoint, "OC", oc, params, true));
         } catch (RestClientException | IllegalArgumentException e) {
             throw new CollectException(sourceName, apiName, "API 호출 실패: " + e.getMessage(), e);
         }

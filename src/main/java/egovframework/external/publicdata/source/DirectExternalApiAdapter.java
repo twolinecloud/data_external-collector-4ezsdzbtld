@@ -2,12 +2,17 @@ package egovframework.external.publicdata.source;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.http.converter.StringHttpMessageConverter;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestTemplate;
 
 import java.net.URI;
 import java.net.URLEncoder;
+import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.StringJoiner;
 
 /**
  * 원천 API에 직접 연결하는 {@link ExternalApiPort} 구현. 각 클라이언트가 예전에 직접 하던 URL 조립과
@@ -21,17 +26,34 @@ public class DirectExternalApiAdapter implements ExternalApiPort {
 
     private final RestTemplate defaultRestTemplate;
     private final RestTemplate apiHubRestTemplate;
+    private final RestTemplate shortRestTemplate;
 
     @Autowired
     public DirectExternalApiAdapter(@Qualifier("restTemplate") RestTemplate defaultRestTemplate,
                                     @Qualifier("kmaApiHubRestTemplate") RestTemplate apiHubRestTemplate) {
-        this.defaultRestTemplate = defaultRestTemplate;
-        this.apiHubRestTemplate = apiHubRestTemplate;
+        this(defaultRestTemplate, apiHubRestTemplate, shortRestTemplate());
     }
 
-    /** 하나의 RestTemplate으로 두 채널을 모두 처리하는 구성 - 테스트와 단일 설정용. */
+    private DirectExternalApiAdapter(RestTemplate defaultRestTemplate, RestTemplate apiHubRestTemplate,
+                                     RestTemplate shortRestTemplate) {
+        this.defaultRestTemplate = defaultRestTemplate;
+        this.apiHubRestTemplate = apiHubRestTemplate;
+        this.shortRestTemplate = shortRestTemplate;
+    }
+
+    /** 하나의 RestTemplate으로 모든 채널을 처리하는 구성 - 테스트와 단일 설정용. */
     public DirectExternalApiAdapter(RestTemplate restTemplate) {
-        this(restTemplate, restTemplate);
+        this(restTemplate, restTemplate, restTemplate);
+    }
+
+    private static RestTemplate shortRestTemplate() {
+        JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(
+            HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(15)).build());
+        factory.setReadTimeout(Duration.ofSeconds(30));
+        RestTemplate restTemplate = new RestTemplate(factory);
+        restTemplate.getMessageConverters().replaceAll(c -> c instanceof StringHttpMessageConverter
+            ? new StringHttpMessageConverter(StandardCharsets.UTF_8) : c);
+        return restTemplate;
     }
 
     @Override
@@ -45,7 +67,11 @@ public class DirectExternalApiAdapter implements ExternalApiPort {
     }
 
     private RestTemplate restTemplateOf(ExternalApiCall call) {
-        return call.channel() == ExternalApiCall.Channel.API_HUB ? apiHubRestTemplate : defaultRestTemplate;
+        return switch (call.channel()) {
+            case DEFAULT -> defaultRestTemplate;
+            case API_HUB -> apiHubRestTemplate;
+            case SHORT -> shortRestTemplate;
+        };
     }
 
     /** @throws IllegalArgumentException URI 형식이 잘못된 경우(호출하는 쪽이 요청 오류로 분류) */
@@ -55,12 +81,12 @@ public class DirectExternalApiAdapter implements ExternalApiPort {
 
     /** 쿼리 조립은 그대로 두고 앞 주소만 {@code baseUrl}로 바꾼다 - ESB 경유가 같은 쿼리를 보내기 위한 것. */
     static URI uriOf(String baseUrl, ExternalApiCall call) {
-        StringBuilder url = new StringBuilder(baseUrl).append('?')
-            .append(call.keyParam()).append('=').append(call.key());
-        call.params().forEach((name, value) -> {
-            url.append('&').append(name).append('=');
-            url.append(call.encodeParams() ? URLEncoder.encode(value, StandardCharsets.UTF_8) : value);
-        });
-        return URI.create(url.toString());
+        StringJoiner query = new StringJoiner("&", baseUrl + "?", "");
+        if (call.keyParam() != null) {
+            query.add(call.keyParam() + "=" + call.key());
+        }
+        call.params().forEach((name, value) ->
+            query.add(name + "=" + (call.encodeParams() ? URLEncoder.encode(value, StandardCharsets.UTF_8) : value)));
+        return URI.create(query.toString());
     }
 }

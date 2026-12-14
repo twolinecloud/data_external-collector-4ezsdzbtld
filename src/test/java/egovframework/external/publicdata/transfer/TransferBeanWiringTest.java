@@ -1,5 +1,6 @@
 package egovframework.external.publicdata.transfer;
 
+import egovframework.external.publicdata.source.ExternalApiPort;
 import egovframework.external.staging.RawStagingStore;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
@@ -29,6 +30,11 @@ class TransferBeanWiringTest {
         @Bean
         RawStagingStore rawStagingStore() {
             return Mockito.mock(RawStagingStore.class);
+        }
+
+        @Bean
+        ExternalApiPort externalApiPort() {
+            return Mockito.mock(ExternalApiPort.class);
         }
     }
 

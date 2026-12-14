@@ -102,6 +102,11 @@ public class RoutingExternalApiPort implements ExternalApiPort {
         return invoke(call, port -> port.getBytes(call));
     }
 
+    @Override
+    public boolean viaEsb(ExternalApiCall call) {
+        return modeOf(call) == Mode.ESB;
+    }
+
     private <T> T invoke(ExternalApiCall call, java.util.function.Function<ExternalApiPort, T> action) {
         Mode mode = modeOf(call);
         long start = System.nanoTime();

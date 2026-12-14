@@ -1,20 +1,17 @@
 package egovframework.external.publicdata.transfer;
 
 import egovframework.external.publicdata.collector.LawNameConfusables;
+import egovframework.external.publicdata.source.ExternalApiCall;
+import egovframework.external.publicdata.source.ExternalApiPort;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.RestClientException;
 
-import java.io.IOException;
-import java.net.URI;
-import java.net.URLEncoder;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
-import java.nio.charset.StandardCharsets;
-import java.time.Duration;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 /**
  * 법제처 {@code lawSearch.do}({@code target=eflaw})로 법령의 MST(법령일련번호)를 찾는다 - 법령명으로 검색해 법령ID가
@@ -30,15 +27,16 @@ public class MolegLawMstLookup implements LawMstLookup {
 
     private static final String[] SCOPES = {"3", "2"}; // 3=현행, 2=시행예정
 
-    private final HttpClient client;
+    private final ExternalApiPort api;
     private final String searchEndpoint;
     private final String oc;
 
     public MolegLawMstLookup(
+        ExternalApiPort api,
         @Value("${public-data.moleg.endpoint:https://www.law.go.kr/DRF/lawService.do}") String lawServiceEndpoint,
         @Value("${public-data.moleg.oc:}") String oc
     ) {
-        this.client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(15)).build();
+        this.api = api;
         this.searchEndpoint = lawServiceEndpoint.replace("lawService.do", "lawSearch.do");
         this.oc = oc;
     }
@@ -48,7 +46,7 @@ public class MolegLawMstLookup implements LawMstLookup {
         if (oc == null || oc.isBlank()) {
             throw new LookupException("법제처 OC(이용자ID) 설정이 비어 있어 MST를 조회할 수 없음");
         }
-        String query = URLEncoder.encode(LawNameConfusables.normalizeForLaw(doc.name()), StandardCharsets.UTF_8);
+        String query = LawNameConfusables.normalizeForLaw(doc.name());
         for (String scope : SCOPES) {
             boolean current = "3".equals(scope);
             String mst = pick(search(query, scope), doc.lawId(), doc.effectiveDate(), current);
@@ -59,22 +57,24 @@ public class MolegLawMstLookup implements LawMstLookup {
         return null;
     }
 
-    private String search(String encodedQuery, String scope) throws LookupException {
-        String url = searchEndpoint + "?OC=" + oc + "&target=eflaw&type=JSON&nw=" + scope
-            + "&display=100&query=" + encodedQuery;
-        HttpRequest request = HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(30)).GET().build();
+    private String search(String query, String scope) throws LookupException {
+        Map<String, String> params = new LinkedHashMap<>();
+        params.put("target", "eflaw");
+        params.put("type", "JSON");
+        params.put("nw", scope);
+        params.put("display", "100");
+        params.put("query", query);
+        String body;
         try {
-            HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-            if (response.statusCode() != 200) {
-                throw new LookupException("법령 검색 HTTP " + response.statusCode());
-            }
-            return response.body();
-        } catch (IOException e) {
+            body = api.getText(new ExternalApiCall(ExternalApiCall.Channel.SHORT, "국가법령정보센터", "법령 검색",
+                searchEndpoint, "OC", oc, params, true));
+        } catch (RestClientException | IllegalArgumentException e) {
             throw new LookupException("법령 검색 호출 실패: " + e.getMessage(), e);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new LookupException("법령 검색 중단", e);
         }
+        if (body == null) {
+            throw new LookupException("법령 검색 빈 응답");
+        }
+        return body;
     }
 
     /**

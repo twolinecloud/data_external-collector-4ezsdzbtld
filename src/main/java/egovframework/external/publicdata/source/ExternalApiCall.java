@@ -9,7 +9,7 @@ import java.util.Map;
  * @param sourceName   표시용 출처명(로그·이력용)
  * @param apiName      표시용 API명(로그·이력용)
  * @param endpoint     원천 URL(쿼리 제외)
- * @param keyParam     인증 파라미터 이름(예: {@code serviceKey}, {@code authKey})
+ * @param keyParam     인증 파라미터 이름(예: {@code serviceKey}, {@code authKey}). 키가 없는 API는 null
  * @param key          인증 키 - 이미 URL-encode된 값일 수 있어 직접 연결 시 그대로 붙인다(재인코딩 금지)
  * @param params       나머지 파라미터(순서 유지, 값은 인코딩 전 원문)
  * @param encodeParams true면 파라미터 값을 UTF-8 URL 인코딩해서 붙인다(한글 값이 있는 API), false면 원문 그대로
@@ -48,6 +48,8 @@ public record ExternalApiCall(
         /** 기본 RestTemplate(data.go.kr, 에어코리아, 안전데이터). */
         DEFAULT,
         /** 기상청 API허브 전용 RestTemplate(시도당 15초 read timeout). */
-        API_HUB
+        API_HUB,
+        /** 연결 15초, 읽기 30초 - 법령 검색, 표고 조회. */
+        SHORT
     }
 }

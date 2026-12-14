@@ -94,14 +94,29 @@ admin-api:
 public-data:
   # 외부 API 호출 경로(직접 연결 / 메타빌드 ESB 경유) 선택 - RoutingExternalApiPort. 기본은 전부 direct.
   # operation별로 덮어쓰려면 키를 호출 URL 마지막 경로 조각의 영숫자 소문자로 쓴다(ExternalApiCall#operation):
-  #   getultrasrtncst, getultrasrtfcst, getvilagefcst, getwthrwrnlist, getwthrwrnmsg, getuvidxv, getairdiffusionidxv,
-  #   kmasfctm2php, wrnregaws2php, getctprvnrltmmesurednsty, getminudustfrcstdspth(에어코리아), dsspif00247
+  #   아래 esb.if-id 의 키와 같다.
   # esb 는 public-data.esb.base-url 이 있어야 하며(HttpEsbExternalApiAdapter), 없으면 기동 시 실패한다.
   # IF_ID 가 없는 operation 을 esb 로 두면 그 호출만 실패하므로 default 는 direct 로 두고 하나씩 바꾼다.
-  # esb:
-  #   base-url: http://<내부 ESB>:8233     # 비어 있는 값도 '설정됨'이 되므로 쓸 때만 주석을 푼다
-  #   if-id:
-  #     getvilagefcst: IF_PDP_001
+  esb:
+    # base-url 은 환경변수 PUBLIC_DATA_ESB_BASE_URL 로만 주입 - 빈 값도 '설정됨'이라 기동 실패, 기본값을 두면 운영이 개발 ESB 호출
+    # IF_ID 출처: ESB 수행가이드 v2.0 5.3
+    if-id:
+      getvilagefcst: IF_PDP_001
+      getultrasrtncst: IF_PDP_006
+      getultrasrtfcst: IF_PDP_007
+      getwthrwrnlist: IF_PDP_002
+      getwthrwrnmsg: IF_PDP_008
+      getuvidxv5: IF_PDP_003
+      getairdiffusionidxv5: IF_PDP_009
+      getctprvnrltmmesurednsty: IF_PDP_005
+      getminudustfrcstdspth: IF_PDP_010
+      kmasfctm2php: IF_KMA_001
+      wrnregaws2php: IF_KMA_002
+      dsspif00247: IF_MOI_001
+      lawsearchdo: IF_MGL_001
+      lawservicedo: IF_MGL_002
+      srtm30m: IF_OTD_001
+  # 환경변수로 모드를 바꿀 때는 PUBLICDATA_SOURCE_MODE_<OPERATION> - PUBLIC_DATA_ 로 쓰면 오류 없이 무시된다
   # source:
   #   mode:
   #     default: direct
@@ -243,9 +258,8 @@ public-data:
       # 3순위라 아직 실호출 미검증 - 문장 형식과 표현 어휘는 받아봐야 확정된다.
       endpoint: ${KMA_FORECAST_BULLETIN_ENDPOINT:https://apis.data.go.kr/1360000/VilageFcstMsgService}
       service-key: ${KMA_FORECAST_BULLETIN_SERVICE_KEY:}
-  # 법제처(국가법령정보센터) 형사법령정보 - private-doc 31번 항목 참고. LawSourcePort(포트)의
-  # 현재 활성 구현은 DirectLawSourceAdapter(직접연결) - 이 연결 자체가 ESB로 이동 예정이라
-  # 나중에 스펙이 나오면 이 설정 블록도 ESB 쪽으로 옮겨가고 어댑터만 교체하면 됨.
+  # 법제처(국가법령정보센터) 형사법령정보 - private-doc 31번 항목 참고. ESB 전환은 endpoint 가 아니라
+  # 위 source.mode(lawservicedo, lawsearchdo)로 한다. 첨부 다운로드(IF_MGL_003·004)는 아직 직접 연결.
   moleg:
     endpoint: ${MOLEG_ENDPOINT:https://www.law.go.kr/DRF/lawService.do}
     # OC(이용자ID)는 법제처에서 별도 발급받는 값 - 로컬 .env에만 있고 git엔 안 올라감

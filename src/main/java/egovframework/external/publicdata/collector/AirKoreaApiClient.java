@@ -53,6 +53,9 @@ public class AirKoreaApiClient {
      */
     private static final long[] DEFAULT_RETRY_BACKOFF_MS = {5000L, 15000L, 30000L};
 
+    /** ESB 수행가이드 5.5의 재시도 상한. */
+    private static final int ESB_MAX_RETRIES = 2;
+
     /** 되풀이하면 성공할 수 있는 실패. 05 = 서비스 연결실패(에어코리아 서버측 일시 장애). */
     private static final String TRANSIENT_REASON_CODE = "05";
 
@@ -114,12 +117,15 @@ public class AirKoreaApiClient {
 
     private ParsedPage fetchWithRetry(String sourceName, String apiName, String endpoint, String serviceKey,
             Map<String, String> params) {
-        int maxAttempts = retryBackoffMs.length + 1;
+        ExternalApiCall call = new ExternalApiCall(ExternalApiCall.Channel.DEFAULT, sourceName, apiName,
+            endpoint, "serviceKey", serviceKey, params, true);
+        int maxRetries = api.viaEsb(call) ? Math.min(retryBackoffMs.length, ESB_MAX_RETRIES) : retryBackoffMs.length;
+        int maxAttempts = maxRetries + 1;
         CollectException lastFailure = null;
 
         for (int attempt = 1; attempt <= maxAttempts; attempt++) {
             try {
-                return parse(sourceName, apiName, fetch(sourceName, apiName, endpoint, serviceKey, params));
+                return parse(sourceName, apiName, fetch(sourceName, apiName, call));
             } catch (TransientApiException e) {
                 lastFailure = new CollectException(sourceName, apiName,
                     "일시적 실패가 " + maxAttempts + "회 반복됨 - " + e.getMessage(), e);
@@ -141,8 +147,7 @@ public class AirKoreaApiClient {
         }
     }
 
-    private String fetch(String sourceName, String apiName, String endpoint, String serviceKey,
-            Map<String, String> params) {
+    private String fetch(String sourceName, String apiName, ExternalApiCall call) {
         // serviceKey는 이미 URL-encode된 문자열이라 그대로 붙이고(재인코딩 금지), 나머지 파라미터는 인코딩해서
         // 붙인다 - 이 조립은 DirectExternalApiAdapter가 encodeParams=true로 수행한다.
         // 나머지 파라미터는 반드시 인코딩한다. sidoName="전국"처럼 한글 값이 들어오는데, 원문
@@ -150,8 +155,7 @@ public class AirKoreaApiClient {
         // 같은 요청도 %EC%A0%84%EA%B5%AD로 보내면 200). 값에 한글을 쓰는 건 이 API가 처음이라
         // 기존 클라이언트에는 없던 문제다.
         try {
-            return api.getText(new ExternalApiCall(ExternalApiCall.Channel.DEFAULT, sourceName, apiName,
-                endpoint, "serviceKey", serviceKey, params, true));
+            return api.getText(call);
         } catch (HttpClientErrorException e) {
             // 4xx는 우리 요청이 잘못된 것이라 되풀이해도 그대로다 - 재시도하면 원인 파악만 늦어진다
             // (2026-09-03 실측: 한글 미인코딩으로 400이 났는데 3회를 되풀이하고 4초를 버렸다).

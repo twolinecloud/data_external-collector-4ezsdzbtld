@@ -10,16 +10,23 @@ import org.springframework.core.env.Environment;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.ResponseEntity;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.http.converter.StringHttpMessageConverter;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.client.RestTemplate;
 
+import java.io.IOException;
+import java.net.HttpURLConnection;
 import java.net.URI;
+import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -37,6 +44,10 @@ public class HttpEsbExternalApiAdapter implements EsbExternalApiPort {
 
     static final String BASE_URL = "public-data.esb.base-url";
     static final String IF_ID_PREFIX = "public-data.esb.if-id";
+
+    /** 가이드 8.1: ESB가 본문 없이 보내는 코드. 본문이 있으면 기관 응답이다. */
+    private static final Set<Integer> ESB_STATUSES = Set.of(400, 404, 502, 504);
+    private static final int PREVIEW_LENGTH = 200;
 
     private final RestTemplate restTemplate;
     private final String baseUrl;
@@ -59,7 +70,14 @@ public class HttpEsbExternalApiAdapter implements EsbExternalApiPort {
 
     /** 가이드 5.5: 연결 10초, 읽기 45초 이상(ESB 전체 40초보다 길게). */
     private static RestTemplate defaultRestTemplate() {
-        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory() {
+            @Override
+            protected void prepareConnection(HttpURLConnection connection, String httpMethod) throws IOException {
+                super.prepareConnection(connection, httpMethod);
+                // ESB는 기관의 3xx를 그대로 전달 - 따라가면 ESB를 우회해 기관에 직접 접속
+                connection.setInstanceFollowRedirects(false);
+            }
+        };
         factory.setConnectTimeout((int) Duration.ofSeconds(10).toMillis());
         factory.setReadTimeout((int) Duration.ofSeconds(45).toMillis());
         RestTemplate restTemplate = new RestTemplate(factory);
@@ -90,6 +108,36 @@ public class HttpEsbExternalApiAdapter implements EsbExternalApiPort {
         headers.set("X-Request-ID", requestId);
         // 쿼리에는 인증키가 있어 남기지 않는다. 장애 문의에는 IF_ID와 X-Request-ID가 필요하다.
         logger.info("[ESB] 호출 operation={} ifId={} requestId={}", call.operation(), ifId, requestId);
-        return restTemplate.exchange(uri, HttpMethod.GET, new HttpEntity<>(headers), type).getBody();
+        try {
+            ResponseEntity<T> response = restTemplate.exchange(uri, HttpMethod.GET, new HttpEntity<>(headers), type);
+            if (response.getStatusCode().is3xxRedirection()) {
+                logger.warn("[ESB] 실패 source=외부기관 status={} ifId={} requestId={} 리다이렉트 응답(원주소 등록 확인)",
+                    response.getStatusCode().value(), ifId, requestId);
+                throw new RestClientException("ESB 리다이렉트 응답 status=" + response.getStatusCode().value() + " ifId=" + ifId);
+            }
+            return response.getBody();
+        } catch (RestClientResponseException e) {
+            logErrorResponse(e, call, ifId, requestId);
+            throw e;
+        }
+    }
+
+    private static void logErrorResponse(RestClientResponseException e, ExternalApiCall call, String ifId, String requestId) {
+        int status = e.getStatusCode().value();
+        String body = e.getResponseBodyAsString(StandardCharsets.UTF_8);
+        // 기관도 빈 오류를 줄 수 있어(법제처 빈 404 전례) 본문 유무를 함께 남김
+        logger.warn("[ESB] 실패 source={} status={} ifId={} requestId={} preview={}", sourceOf(status, body),
+            status, ifId, requestId, body.isBlank() ? "(본문 없음)" : preview(body, call.key()));
+    }
+
+    static String sourceOf(int status, String body) {
+        return body.isBlank() && ESB_STATUSES.contains(status) ? "ESB" : "외부기관";
+    }
+
+    static String preview(String body, String key) {
+        String masked = key == null || key.isBlank() ? body
+            : body.replace(key, "***").replace(URLDecoder.decode(key.replace("+", "%2B"), StandardCharsets.UTF_8), "***");
+        String oneLine = masked.replaceAll("\\s+", " ").strip();
+        return oneLine.length() > PREVIEW_LENGTH ? oneLine.substring(0, PREVIEW_LENGTH) + "..." : oneLine;
     }
 }

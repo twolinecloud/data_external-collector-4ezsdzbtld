@@ -19,4 +19,9 @@ public interface ExternalApiPort {
 
     /** 응답 본문을 바이트 그대로 받는다(CP949 텍스트처럼 호출하는 쪽이 직접 디코딩하는 경우). */
     byte[] getBytes(ExternalApiCall call);
+
+    /** 이 호출이 ESB를 경유하는지 - ESB 재시도 기준(GET 최대 2회)을 맞추는 데 쓴다. */
+    default boolean viaEsb(ExternalApiCall call) {
+        return false;
+    }
 }

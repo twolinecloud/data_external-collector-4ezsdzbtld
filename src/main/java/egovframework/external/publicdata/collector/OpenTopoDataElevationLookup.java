@@ -1,5 +1,7 @@
 package egovframework.external.publicdata.collector;
 
+import egovframework.external.publicdata.source.ExternalApiCall;
+import egovframework.external.publicdata.source.ExternalApiPort;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.json.JSONArray;
@@ -7,11 +9,6 @@ import org.json.JSONObject;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Locale;
@@ -36,16 +33,18 @@ public class OpenTopoDataElevationLookup implements FacilityElevationLookup {
     private static final long MIN_INTERVAL_MS = 1100;
     private long lastRequestAt;
 
-    private final HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
+    private final ExternalApiPort api;
     private final String endpoint;
     private final boolean enabled;
     private final Map<String, Double> known = new ConcurrentHashMap<>();
     private final Map<String, Instant> failedAt = new ConcurrentHashMap<>();
 
     public OpenTopoDataElevationLookup(
+        ExternalApiPort api,
         @Value("${public-data.kma.warning-zone.elevation-endpoint:https://api.opentopodata.org/v1/srtm30m}") String endpoint,
         @Value("${public-data.kma.warning-zone.elevation-enabled:true}") boolean enabled
     ) {
+        this.api = api;
         this.endpoint = endpoint;
         this.enabled = enabled;
     }
@@ -66,19 +65,16 @@ public class OpenTopoDataElevationLookup implements FacilityElevationLookup {
         }
         try {
             throttle();
-            HttpRequest request = HttpRequest.newBuilder(URI.create(endpoint + "?locations=" + key))
-                .timeout(Duration.ofSeconds(15)).GET().build();
-            HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-            if (response.statusCode() == 200) {
-                JSONArray results = new JSONObject(response.body()).optJSONArray("results");
-                if (results != null && !results.isEmpty() && !results.getJSONObject(0).isNull("elevation")) {
-                    double elevation = results.getJSONObject(0).getDouble("elevation");
-                    known.put(key, elevation);
-                    failedAt.remove(key);
-                    return Optional.of(elevation);
-                }
+            String body = api.getText(new ExternalApiCall(ExternalApiCall.Channel.SHORT, "OpenTopoData", "표고 조회",
+                endpoint, null, null, Map.of("locations", key), false));
+            JSONArray results = body == null ? null : new JSONObject(body).optJSONArray("results");
+            if (results != null && !results.isEmpty() && !results.getJSONObject(0).isNull("elevation")) {
+                double elevation = results.getJSONObject(0).getDouble("elevation");
+                known.put(key, elevation);
+                failedAt.remove(key);
+                return Optional.of(elevation);
             }
-            logger.warn("[WARN-ZONE] 해발 조회 실패({}): HTTP {} - 거리 규칙만 적용", key, response.statusCode());
+            logger.warn("[WARN-ZONE] 해발 조회 실패({}): 응답에 표고 없음 - 거리 규칙만 적용", key);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } catch (Exception e) {

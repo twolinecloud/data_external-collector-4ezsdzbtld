@@ -1,6 +1,8 @@
 package egovframework.external.publicdata.collector;
 
 import egovframework.external.exception.CollectException;
+import egovframework.external.publicdata.source.ExternalApiCall;
+import egovframework.external.publicdata.source.ExternalApiPort;
 import org.json.JSONObject;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -12,6 +14,7 @@ import org.springframework.web.client.RestTemplate;
 
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -95,6 +98,20 @@ class AirKoreaApiClientTest {
 
         assertThat(call()).hasSize(1);
         server.verify();
+    }
+
+    @Test
+    void ESB_경유면_재시도를_2회로_제한한다() {
+        AtomicInteger calls = new AtomicInteger();
+        ExternalApiPort esb = new ExternalApiPort() {
+            @Override public String getText(ExternalApiCall call) { calls.incrementAndGet(); return TIMEOUT_BODY; }
+            @Override public byte[] getBytes(ExternalApiCall call) { throw new UnsupportedOperationException(); }
+            @Override public boolean viaEsb(ExternalApiCall call) { return true; }
+        };
+        client = new AirKoreaApiClient(esb, new long[] {0L, 0L, 0L});
+
+        assertThatThrownBy(this::call).hasMessageContaining("일시적 실패가 3회 반복됨");
+        assertThat(calls).hasValue(3);
     }
 
     @Test
